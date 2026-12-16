@@ -172,6 +172,20 @@
       animation: spinZ 1.05s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
       transform-origin: center center;
     }
+
+    /* Keep the file input out of sight without display:none (needed for programmatic .click() in mobile/in-app webviews) */
+    input.sr-only {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: 0;
+      opacity: 0;
+      overflow: hidden;
+      border: 0;
+    }
   </style>
 </head>
 <body class="h-screen w-screen flex flex-col">
@@ -218,7 +232,7 @@
     <!-- Center / Right Toolbar -->
     <div class="flex items-center gap-1.5 overflow-x-auto py-1">
       <!-- Open Local IFC -->
-      <input type="file" id="ifc-file-input" accept=".ifc,.json" multiple class="hidden" />
+      <input type="file" id="ifc-file-input" multiple class="sr-only" aria-label="IFC 또는 뷰 JSON 파일 선택" />
       <button id="btn-open-ifc" class="studio-btn studio-btn-primary" title="로컬 IFC 파일 열기 (드래그 앤 드롭 지원)">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
         <span>IFC 열기</span>
@@ -4001,9 +4015,56 @@
         });
       });
 
-      // Open File Button (with File System Access API when available)
-      document.getElementById('btn-open-ifc').addEventListener('click', async () => {
-        if (window.showOpenFilePicker) {
+      function isSupportedIfcFileName(name) {
+        const lower = String(name || '').toLowerCase();
+        return lower.endsWith('.ifc') || lower.endsWith('.json');
+      }
+
+      function isMobileOrTabletBrowser() {
+        const ua = navigator.userAgent || '';
+        if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
+        // iPadOS 13+ reports a desktop Macintosh UA; multi-touch reveals that it is an iPad.
+        if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return true;
+        return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      }
+
+      async function processIfcOrViewJsonFile(file, fileHandle = null) {
+        const lower = (file.name || '').toLowerCase();
+        if (lower.endsWith('.json')) {
+          try {
+            const parsed = JSON.parse(await file.text());
+            if (Array.isArray(parsed)) {
+              savedViews = parsed;
+              refreshSavedViewsUI();
+              showToast('저장된 뷰 JSON을 불러왔습니다.');
+            } else {
+              showToast('올바른 뷰 JSON 파일이 아닙니다.');
+            }
+          } catch (err) {
+            console.error(err);
+            showToast('뷰 JSON 파일을 읽지 못했습니다.');
+          }
+        } else if (lower.endsWith('.ifc')) {
+          const buf = await file.arrayBuffer();
+          await loadIfcArrayBuffer(file.name, buf, fileHandle);
+        }
+      }
+
+      // Open File Button (File System Access API only in a top-level desktop window)
+      document.getElementById('btn-open-ifc').addEventListener('click', () => {
+        const fileInput = document.getElementById('ifc-file-input');
+        const useNativePicker =
+          window.self === window.top &&
+          typeof window.showOpenFilePicker === 'function' &&
+          !isMobileOrTabletBrowser();
+
+        if (!useNativePicker) {
+          // Run synchronously inside the click gesture so mobile and embedded browsers do not block it.
+          fileInput.click();
+          return;
+        }
+
+        (async () => {
           try {
             const handles = await window.showOpenFilePicker({
               multiple: true,
@@ -4011,41 +4072,29 @@
             });
             for (const h of handles) {
               const file = await h.getFile();
-              if (file.name.toLowerCase().endsWith('.json')) {
-                const text = await file.text();
-                const parsed = JSON.parse(text);
-                if (Array.isArray(parsed)) {
-                  savedViews = parsed;
-                  refreshSavedViewsUI();
-                  showToast('저장된 뷰 JSON을 불러왔습니다.');
-                }
-              } else {
-                const buf = await file.arrayBuffer();
-                await loadIfcArrayBuffer(file.name, buf, h);
+              if (!isSupportedIfcFileName(file.name)) {
+                showToast('IFC(.ifc) 또는 뷰 JSON(.json) 파일만 열 수 있습니다.', 4000);
+                continue;
               }
+              await processIfcOrViewJsonFile(file, h);
             }
-            return;
           } catch (err) {
             if (err && err.name === 'AbortError') return;
+            console.warn('File picker unavailable:', err);
+            // Do not fall back to fileInput.click() after an await: user activation may already be gone.
+            showToast('파일 선택창을 열 수 없습니다. 잠시 후 다시 시도해 주세요.');
           }
-        }
-        document.getElementById('ifc-file-input').click();
+        })();
       });
 
       document.getElementById('ifc-file-input').addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);
+        if (files.some((f) => !isSupportedIfcFileName(f.name))) {
+          showToast('IFC(.ifc) 또는 뷰 JSON(.json) 파일만 열 수 있습니다.', 4000);
+        }
         for (const f of files) {
-          if (f.name.toLowerCase().endsWith('.json')) {
-            const parsed = JSON.parse(await f.text());
-            if (Array.isArray(parsed)) {
-              savedViews = parsed;
-              refreshSavedViewsUI();
-              showToast('저장된 뷰 JSON을 불러왔습니다.');
-            }
-          } else {
-            const buf = await f.arrayBuffer();
-            await loadIfcArrayBuffer(f.name, buf, null);
-          }
+          if (!isSupportedIfcFileName(f.name)) continue;
+          await processIfcOrViewJsonFile(f, null);
         }
         e.target.value = '';
       });
