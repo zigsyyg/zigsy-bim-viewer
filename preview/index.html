@@ -3964,11 +3964,11 @@
         document.getElementById('browser-guide-modal').classList.add('hidden');
       }
 
-      let lastDownloadTime = 0;
+      let lastDownloadTimeHtml = 0;
       function triggerSafeHtmlDownload(lockForClient) {
         const now = Date.now();
-        if (now - lastDownloadTime < 1500) return;
-        lastDownloadTime = now;
+        if (now - lastDownloadTimeHtml < 1500) return;
+        lastDownloadTimeHtml = now;
 
         const htmlStr = buildExportHtmlString(lockForClient);
         const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
