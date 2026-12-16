@@ -721,7 +721,7 @@
       </div>
     </div>
   </div>
-  <script>window.addEventListener('error', function(e){ if(!document.title.startsWith('JS ERROR')) document.title = 'JS ERROR: ' + e.message + ' @line ' + (e.lineno||'?'); });</script>
+  <script>window.addEventListener('error', function(e){ if(!document.title.startsWith('JS ERROR')) document.title = 'JS ERROR: ' + e.message + ' @line ' + (e.lineno||'?'); });document.addEventListener('unhandledrejection', function(e){ document.title = 'REJ: ' + String(e.reason && (e.reason.stack||e.reason.message||e.reason)); });</script>
   <script>
     (async () => {
       // Build a zero-dependency Windows .bat script that compiles a standalone .exe
@@ -3965,11 +3965,11 @@
         document.getElementById('browser-guide-modal').classList.add('hidden');
       }
 
-      let lastDownloadTime = 0;
+      let lastDownloadTimeHtml = 0;
       function triggerSafeHtmlDownload(lockForClient) {
         const now = Date.now();
-        if (now - lastDownloadTime < 1500) return;
-        lastDownloadTime = now;
+        if (now - lastDownloadTimeHtml < 1500) return;
+        lastDownloadTimeHtml = now;
 
         const htmlStr = buildExportHtmlString(lockForClient);
         const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
@@ -4518,11 +4518,7 @@
           setTimeout(openBrowserGuideModal, 250);
         }
       } catch (_) {}
-    })().catch((err) => {
-      const t = 'BOOT ERROR: ' + (err && (err.stack || err.message || String(err)));
-      document.title = t;
-      console.error(t);
-    });
+    })();
   </script>
 </body>
 </html>
